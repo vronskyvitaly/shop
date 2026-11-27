@@ -20,6 +20,7 @@ import { ACCESS_COOKIE } from '../auth/auth.cookies.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { CustomersOnlyGuard } from '../auth/staff.js';
 import { CreateOrderDto, FindOrdersQuery } from './dto/order.dto.js';
 import { OrdersService } from './orders.service.js';
 
@@ -27,7 +28,7 @@ import { OrdersService } from './orders.service.js';
 @ApiCookieAuth(ACCESS_COOKIE)
 @ApiUnauthorizedResponse({ description: 'Не вошёл' })
 @Controller('orders')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, CustomersOnlyGuard)
 export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
 

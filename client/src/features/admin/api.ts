@@ -13,6 +13,7 @@ import type {
   User,
 } from '@/lib/api/types';
 import type { OrderStatus } from '@/lib/order-status';
+import type { StaffRole } from '@/lib/staff';
 
 export interface AdminStats {
   productsCount: number;
@@ -21,7 +22,7 @@ export interface AdminStats {
   ordersCount: number;
   ordersByStatus: Partial<Record<OrderStatus, number>>;
   revenue: number;
-  lowStock: { id: number; title: string; icon: string; stock: number }[];
+  lowStock: { id: number; title: string; icon: string; imageUrl: string | null; stock: number }[];
   recentOrders: (Order & { user: { email: string; name: string | null } })[];
   pendingReviews: number; // отзывы на модерации
 }
@@ -34,9 +35,37 @@ export type ProductBody = {
   oldPrice: number | null;
   stock: number;
   icon: string;
+  imageUrl: string | null; // ссылка из uploadProductImage; null — без фото
   categoryId: number;
   isActive: boolean;
 };
+
+// Сотрудники склада и доставки и приглашения для них (страницы «Склад» и «Доставка»)
+export type StaffMember = Pick<User, 'id' | 'email' | 'name' | 'createdAt'> & {
+  // Пароль сброшен, сотрудник ещё не задал новый: ссылка действует до expiresAt
+  passwordReset: { expiresAt: string } | null;
+  // Сотрудник сам попросил новый пароль — ждёт, что администратор сбросит и пришлёт ссылку
+  resetRequestedAt: string | null;
+};
+// Страница сотрудника: devices — на скольких устройствах он сейчас вошёл
+export type StaffProfile = StaffMember & {
+  role: StaffRole;
+  devices: number;
+  lastLoginAt: string | null;
+};
+// token — для ссылки /reset/<token>, виден только в этом ответе
+export type PasswordResetResult = { token: string; expiresAt: string };
+export interface StaffInvite {
+  id: number;
+  email: string;
+  name: string;
+  role: StaffRole;
+  expiresAt: string;
+  createdAt: string;
+}
+export type StaffInviteBody = { email: string; name: string; role: StaffRole };
+// token виден только в этом ответе: из него собирается ссылка /invite/<token>
+export type StaffInviteResult = { invite: StaffInvite; token: string };
 
 // Изменение товара видно и в админке, и на витрине (каталог, карточка, корзина, избранное)
 const PRODUCT_TAGS = ['AdminProducts', 'AdminStats', 'Products', 'Categories', 'Cart', 'Favorites'] as const;
@@ -59,6 +88,14 @@ export const adminApi = baseApi.injectEndpoints({
     getAdminProduct: build.query<Product, number>({
       query: (id) => `/admin/products/${id}`,
       providesTags: (_result, _error, id) => [{ type: 'Product', id }],
+    }),
+    // Фото товара в S3: в ответе ссылка, форма сохраняет её в imageUrl вместе с товаром
+    uploadProductImage: build.mutation<{ url: string }, File>({
+      query: (file) => {
+        const body = new FormData();
+        body.append('file', file);
+        return { url: '/admin/products/images', method: 'POST', body };
+      },
     }),
     createProduct: build.mutation<Product, ProductBody>({
       query: (body) => ({ url: '/admin/products', method: 'POST', body }),
@@ -162,7 +199,39 @@ export const adminApi = baseApi.injectEndpoints({
     }),
     updateUserRole: build.mutation<User, { id: number; role: Role }>({
       query: ({ id, role }) => ({ url: `/admin/users/${id}/role`, method: 'PATCH', body: { role } }),
-      invalidatesTags: (_result, error) => (error ? [] : ['AdminUsers']),
+      invalidatesTags: (_result, error) => (error ? [] : ['AdminUsers', 'Staff']),
+    }),
+
+    // ───────── Сотрудники склада и доставки ─────────
+    getStaff: build.query<{ members: StaffMember[]; invites: StaffInvite[] }, StaffRole>({
+      query: (role) => ({ url: '/admin/staff', params: { role } }),
+      providesTags: (_result, _error, role) => [{ type: 'Staff', id: role }],
+    }),
+    inviteStaff: build.mutation<StaffInviteResult, StaffInviteBody>({
+      query: (body) => ({ url: '/admin/staff/invites', method: 'POST', body }),
+      invalidatesTags: (_result, error, { role }) => (error ? [] : [{ type: 'Staff', id: role }]),
+    }),
+    renewStaffInvite: build.mutation<StaffInviteResult, { id: number; role: StaffRole }>({
+      query: ({ id }) => ({ url: `/admin/staff/invites/${id}/renew`, method: 'POST' }),
+      invalidatesTags: (_result, error, { role }) => (error ? [] : [{ type: 'Staff', id: role }]),
+    }),
+    revokeStaffInvite: build.mutation<void, { id: number; role: StaffRole }>({
+      query: ({ id }) => ({ url: `/admin/staff/invites/${id}`, method: 'DELETE' }),
+      invalidatesTags: (_result, error, { role }) => (error ? [] : [{ type: 'Staff', id: role }]),
+    }),
+    getStaffMember: build.query<StaffProfile, number>({
+      query: (id) => `/admin/staff/${id}`,
+      providesTags: (_result, _error, id) => [{ type: 'Staff', id: `member-${id}` }],
+    }),
+    resetStaffPassword: build.mutation<PasswordResetResult, { id: number; role: StaffRole }>({
+      query: ({ id }) => ({ url: `/admin/staff/${id}/password-reset`, method: 'POST' }),
+      invalidatesTags: (_result, error, { id, role }) =>
+        error
+          ? []
+          : [
+              { type: 'Staff', id: role },
+              { type: 'Staff', id: `member-${id}` },
+            ],
     }),
   }),
 });
@@ -171,6 +240,7 @@ export const {
   useGetAdminStatsQuery,
   useGetAdminProductsQuery,
   useGetAdminProductQuery,
+  useUploadProductImageMutation,
   useCreateProductMutation,
   useUpdateProductMutation,
   useDeleteProductMutation,
@@ -192,4 +262,10 @@ export const {
   useDeleteReplyTemplateMutation,
   useGetAdminUsersQuery,
   useUpdateUserRoleMutation,
+  useGetStaffQuery,
+  useInviteStaffMutation,
+  useRenewStaffInviteMutation,
+  useRevokeStaffInviteMutation,
+  useResetStaffPasswordMutation,
+  useGetStaffMemberQuery,
 } = adminApi;

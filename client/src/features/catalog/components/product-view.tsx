@@ -5,10 +5,12 @@ import Link from 'next/link';
 import { Price, Rating, Stars } from '@/components/price';
 import { ProductImage } from '@/components/product-icon';
 import { Card } from '@/components/ui/card';
+import { NotFoundView } from '@/components/not-found-view';
 import { FormError } from '@/components/ui/form-error';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useGetMeQuery } from '@/features/auth/api';
 import { AddToCartButton, FavoriteButton, GoToCartLink } from '@/features/cart/components/cart-controls';
+import { isStaff } from '@/lib/staff';
 import { getErrorMessage } from '@/lib/api/errors';
 import { formatDate } from '@/lib/format';
 import { FREE_DELIVERY_FROM } from '@/lib/order-status';
@@ -18,6 +20,14 @@ import { useGetProductQuery, useGetReviewEligibilityQuery, useGetReviewsQuery } 
 export function ProductView({ id }: { id: number }) {
   const { data: product, isError, error } = useGetProductQuery(id);
 
+  // Товара нет или он скрыт из каталога — тот же экран 404, что и для неизвестных адресов
+  if (isError && 'status' in error && error.status === 404)
+    return (
+      <NotFoundView
+        title="Товар не найден"
+        text="Возможно, его убрали из каталога или ссылка устарела. Поищите похожий товар или загляните на главную."
+      />
+    );
   if (isError) {
     return (
       <Card className="text-center">
@@ -44,7 +54,7 @@ export function ProductView({ id }: { id: number }) {
 
       <Card className="grid grid-cols-1 gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_320px]">
         <div className="relative">
-          <ProductImage icon={product.icon} iconClassName="size-1/3" />
+          <ProductImage icon={product.icon} src={product.imageUrl} alt={product.title} iconClassName="size-1/3" />
           <FavoriteButton product={product} className="absolute top-3 right-3" />
         </div>
 
@@ -86,7 +96,7 @@ export function ProductView({ id }: { id: number }) {
 function Reviews({ productId, count }: { productId: number; count: number }) {
   const { data: me } = useGetMeQuery();
   const { data: reviews } = useGetReviewsQuery(productId);
-  const { data: eligibility } = useGetReviewEligibilityQuery(productId, { skip: !me });
+  const { data: eligibility } = useGetReviewEligibilityQuery(productId, { skip: !me || isStaff(me.role) });
 
   return (
     <Card id="reviews" className="flex flex-col gap-4">

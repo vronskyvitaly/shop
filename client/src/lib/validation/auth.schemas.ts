@@ -29,6 +29,28 @@ export const registerSchema = z
     path: ['confirmPassword'],
   });
 
+// Приглашение сборщика или курьера (CreateStaffInviteDto на сервере): пароль задаёт сам сотрудник
+export const staffInviteSchema = z.object({
+  name: z.string().trim().min(1, 'Введите имя').max(50, 'Не больше 50 символов'),
+  email: z.email('Введите корректный email'),
+});
+export type StaffInviteValues = z.infer<typeof staffInviteSchema>;
+
+// Сотрудник по ссылке-приглашению придумывает пароль (AcceptInviteDto)
+export const acceptInviteSchema = z
+  .object({
+    password: z
+      .string()
+      .min(PASSWORD_MIN, `Минимум ${PASSWORD_MIN} символов`)
+      .max(PASSWORD_MAX, `Не больше ${PASSWORD_MAX} символов`),
+    confirmPassword: z.string(),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: 'Пароли не совпадают',
+    path: ['confirmPassword'],
+  });
+export type AcceptInviteValues = z.infer<typeof acceptInviteSchema>;
+
 // Совпадают с UpdateProfileDto и ChangePasswordDto на сервере
 export const profileSchema = z.object({
   name: z.string().trim().min(1, 'Введите имя').max(50, 'Не больше 50 символов'),

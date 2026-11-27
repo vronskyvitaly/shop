@@ -12,6 +12,8 @@ export interface User {
   role: Role;
   createdAt: string;
   updatedAt: string;
+  // Сотрудник попросил у администратора новый пароль (сам он его не меняет)
+  resetRequestedAt?: string | null;
 }
 
 export interface Category {
@@ -33,6 +35,7 @@ export interface Product {
   oldPrice: number | null;
   stock: number;
   icon: string;
+  imageUrl: string | null; // фото из S3; null — показываем иконку
   isActive: boolean;
   rating: number;
   reviewsCount: number;
@@ -91,14 +94,14 @@ export interface OwnReview {
 // Отзыв в очереди модерации
 export interface AdminReview extends OwnReview {
   user: { id: number; email: string; name: string | null };
-  product: { id: number; title: string; icon: string };
+  product: { id: number; title: string; icon: string; imageUrl: string | null };
 }
 
 export interface CartLine {
   productId: number;
   quantity: number;
   available: boolean;
-  product: Pick<Product, 'id' | 'title' | 'brand' | 'price' | 'oldPrice' | 'icon' | 'stock' | 'isActive'>;
+  product: Pick<Product, 'id' | 'title' | 'brand' | 'price' | 'oldPrice' | 'icon' | 'imageUrl' | 'stock' | 'isActive'>;
 }
 
 export interface Cart {

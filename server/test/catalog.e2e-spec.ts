@@ -63,6 +63,40 @@ describe('Каталог (e2e)', () => {
     const empty = await admin.post('/admin/categories').send({ name: unique('Пустая'), icon: 'book' }).expect(201);
     await admin.delete(`/admin/categories/${empty.body.id}`).expect(204);
   });
+  it('фото товара: только картинки и только ссылки из нашего хранилища', async () => {
+    const { agent: buyer } = await registerUser(app);
+    // Не картинка — отказ до обращения к S3 (тип проверяется по содержимому файла)
+    await admin
+      .post('/admin/products/images')
+      .attach('file', Buffer.from('просто текст'), { filename: 'photo.png', contentType: 'image/png' })
+      .expect(422);
+    await buyer
+      .post('/admin/products/images')
+      .attach('file', Buffer.from('x'), { filename: 'a.png', contentType: 'image/png' })
+      .expect(403);
+
+    // Чужая ссылка в imageUrl не сохраняется; null — фото убрано, остаётся иконка
+    const product = await createProduct(admin);
+    await admin
+      .post('/admin/products')
+      .send({
+        title: unique('Товар'),
+        description: 'Описание',
+        price: 1000,
+        stock: 1,
+        icon: 'package',
+        categoryId: product.categoryId,
+        imageUrl: 'https://evil.example/photo.png',
+      })
+      .expect(400);
+    await admin
+      .patch(`/admin/products/${product.id}`)
+      .send({ imageUrl: 'https://evil.example/photo.png' })
+      .expect(400);
+    const cleared = await admin.patch(`/admin/products/${product.id}`).send({ imageUrl: null }).expect(200);
+    expect(cleared.body.imageUrl).toBeNull();
+  });
+
   it('админ: фильтр по остатку — заканчивается и нет в наличии, публично недоступен', async () => {
     const product = await createProduct(admin, { stock: 3 });
     const { categoryId } = product;

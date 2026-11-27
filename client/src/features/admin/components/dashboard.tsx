@@ -69,7 +69,7 @@ export function AdminDashboard() {
                   href={`/admin/products/${product.id}`}
                   className="flex items-center gap-3 rounded-xl px-2 py-1 hover:bg-zinc-50"
                 >
-                  <ProductImage icon={product.icon} className="w-10" />
+                  <ProductImage icon={product.icon} src={product.imageUrl} className="w-10" />
                   <span className="line-clamp-1 flex-1 text-sm">{product.title}</span>
                   <span className={`text-sm font-semibold ${product.stock === 0 ? 'text-rose-600' : 'text-amber-600'}`}>
                     {product.stock} шт.

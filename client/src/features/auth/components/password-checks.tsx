@@ -2,13 +2,14 @@ import { Check } from 'lucide-react';
 import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/validation/auth.schemas';
 
 // Подсказки под полями пароля: серый кружок → зелёный с галочкой, как только правило выполнено
-export function PasswordChecks({ password, confirm }: { password: string; confirm: string }) {
+// confirm не передан — поля «Повторите пароль» нет, и проверки совпадения тоже
+export function PasswordChecks({ password, confirm }: { password: string; confirm?: string }) {
   const checks = [
     {
       label: `От ${PASSWORD_MIN} до ${PASSWORD_MAX} символов`,
       ok: password.length >= PASSWORD_MIN && password.length <= PASSWORD_MAX,
     },
-    { label: 'Пароли совпадают', ok: confirm.length > 0 && password === confirm },
+    ...(confirm === undefined ? [] : [{ label: 'Пароли совпадают', ok: confirm.length > 0 && password === confirm }]),
   ];
 
   return (

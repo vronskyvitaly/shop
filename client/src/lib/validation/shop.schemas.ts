@@ -52,6 +52,8 @@ export const productSchema = z
     oldPrice: z.union([z.literal(''), rubles('старую цену')]),
     stock: z.coerce.number({ error: 'Укажите остаток' }).int('Целое число').min(0, 'Не меньше нуля').max(1_000_000),
     icon: z.enum(PRODUCT_ICONS),
+    // Ссылка на загруженное фото (S3). null — без фото, в карточке иконка
+    imageUrl: z.string().nullable(),
     categoryId: z.coerce.number().int().min(1, 'Выберите категорию'),
     isActive: z.boolean(),
   })

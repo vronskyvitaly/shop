@@ -1,6 +1,6 @@
 'use client';
 
-import { CircleCheck, Package } from 'lucide-react';
+import { ChevronRight, CircleCheck, Package } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useRequireAuth } from '@/features/auth/use-require-auth';
 import { useGetMyReviewsQuery } from '@/features/reviews/api';
 import { MyReview } from '@/features/reviews/components/my-review';
+import { isStaff } from '@/lib/staff';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { Order } from '@/lib/api/types';
 import { formatDateTime, formatPrice, itemsLabel } from '@/lib/format';
@@ -26,7 +27,7 @@ const PREVIEW_ITEMS = 3;
 export function MyOrders() {
   const me = useRequireAuth();
   const [page, setPage] = useState(1);
-  const { data, isError, error } = useGetMyOrdersQuery({ page }, { skip: !me });
+  const { data, isError, error } = useGetMyOrdersQuery({ page }, { skip: !me || isStaff(me.role) });
 
   if (isError) return <FormError message={getErrorMessage(error)} />;
   if (!data) return <OrdersSkeleton />;
@@ -46,13 +47,21 @@ export function MyOrders() {
       {data.items.map((order) => (
         <Link key={order.id} href={`/orders/${order.id}`} className="block">
           <Card className="flex flex-col gap-3 transition hover:shadow-md">
-            <div className="flex flex-wrap items-center gap-3">
-              <h2 className="font-semibold">Заказ №{order.id}</h2>
-              <StatusBadge status={order.status} />
-              <span className="text-sm text-zinc-500">от {formatDateTime(order.createdAt)}</span>
-              <span className="ml-auto font-bold">{formatPrice(order.total)}</span>
+            {/* Слева номер со статусом и дата под ними, справа сумма: на телефоне ничего не переносится вразнобой */}
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <h2 className="font-semibold whitespace-nowrap">Заказ №{order.id}</h2>
+                  <StatusBadge status={order.status} />
+                </div>
+                <span className="text-sm text-zinc-500">от {formatDateTime(order.createdAt)}</span>
+              </div>
+              <span className="flex shrink-0 items-center gap-1 font-bold whitespace-nowrap">
+                {formatPrice(order.total)}
+                <ChevronRight className="size-4 text-zinc-300" aria-hidden />
+              </span>
             </div>
-            <ul className="flex flex-col gap-2">
+            <ul className="flex flex-col gap-2 border-t border-zinc-100 pt-3">
               {order.items.slice(0, PREVIEW_ITEMS).map((item) => (
                 <li key={item.id} className="flex items-center gap-3">
                   <ProductImage icon={item.icon} className="w-10 shrink-0" />
@@ -76,7 +85,7 @@ export function MyOrder({ id }: { id: number }) {
   const me = useRequireAuth();
   const searchParams = useSearchParams();
   // Статус обновится сам: RealtimeSync инвалидирует тег Order по событию order:updated
-  const { data: order, isError, error } = useGetMyOrderQuery(id, { skip: !me });
+  const { data: order, isError, error } = useGetMyOrderQuery(id, { skip: !me || isStaff(me.role) });
 
   if (isError) return <FormError message={getErrorMessage(error)} />;
   if (!order) return <OrdersSkeleton />;

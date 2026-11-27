@@ -14,9 +14,14 @@ export const catalogApi = baseApi.injectEndpoints({
       providesTags: ['Categories'],
     }),
 
-    // Каждая комбинация фильтров — отдельная запись в кеше: «Назад» показывает прошлую страницу мгновенно
-    getProducts: build.query<Page<Product>, ProductsQuery>({
-      query: (params) => ({ url: '/products', params }),
+    // Каталог с бесконечной подгрузкой: страницы с сервера копятся в одном кеше на комбинацию фильтров,
+    // «Назад» показывает уже загруженный список мгновенно. Следующая страница есть, пока page < pages
+    getCatalog: build.infiniteQuery<Page<Product>, Omit<ProductsQuery, 'page'>, number>({
+      infiniteQueryOptions: {
+        initialPageParam: 1,
+        getNextPageParam: (lastPage) => (lastPage.page < lastPage.pages ? lastPage.page + 1 : undefined),
+      },
+      query: ({ queryArg, pageParam }) => ({ url: '/products', params: { ...queryArg, page: pageParam } }),
       providesTags: ['Products'],
     }),
 
@@ -41,7 +46,7 @@ export const catalogApi = baseApi.injectEndpoints({
 export const {
   useGetBannersQuery,
   useGetCategoriesQuery,
-  useGetProductsQuery,
+  useGetCatalogInfiniteQuery,
   useGetProductQuery,
   useGetReviewsQuery,
   useGetReviewEligibilityQuery,

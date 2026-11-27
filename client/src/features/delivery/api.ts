@@ -13,6 +13,11 @@ export const deliveryApi = baseApi.injectEndpoints({
       query: () => '/delivery/stats',
       providesTags: ['DeliveryStats'],
     }),
+    // Цифры одного курьера — его страница в админке
+    getCourierStats: build.query<DeliveryStats, number>({
+      query: (id) => `/delivery/stats/couriers/${id}`,
+      providesTags: ['DeliveryStats'],
+    }),
     takeDeliveryTask: build.mutation<DeliveryTask[], number>({
       query: (id) => ({ url: `/delivery/tasks/${id}/take`, method: 'POST' }),
       onQueryStarted: syncBoard,
@@ -40,6 +45,7 @@ async function syncBoard(
 export const {
   useGetDeliveryTasksQuery,
   useGetDeliveryStatsQuery,
+  useGetCourierStatsQuery,
   useTakeDeliveryTaskMutation,
   useCompleteDeliveryTaskMutation,
 } = deliveryApi;

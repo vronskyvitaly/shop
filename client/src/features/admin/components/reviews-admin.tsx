@@ -102,7 +102,7 @@ function ReviewCard({ review }: { review: AdminReview }) {
     <Card className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <Link href={`/product/${review.product.id}`} className="flex min-w-0 items-center gap-3 hover:text-blue-600">
-          <ProductImage icon={review.product.icon} className="w-10 shrink-0" />
+          <ProductImage icon={review.product.icon} src={review.product.imageUrl} className="w-10 shrink-0" />
           <span className="line-clamp-1 font-medium">{review.product.title}</span>
         </Link>
         <span className="ml-auto flex items-center gap-2">

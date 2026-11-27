@@ -6,13 +6,14 @@ import { EmptyState } from '@/components/ui/card';
 import { FormError } from '@/components/ui/form-error';
 import { useRequireAuth } from '@/features/auth/use-require-auth';
 import { ProductCard, ProductGridSkeleton } from '@/features/catalog/components/product-card';
+import { isStaff } from '@/lib/staff';
 import { getErrorMessage } from '@/lib/api/errors';
 import { itemsLabel } from '@/lib/format';
 import { useGetFavoritesQuery } from '../api';
 
 export function FavoritesView() {
   const me = useRequireAuth();
-  const { data: favorites, isError, error } = useGetFavoritesQuery(undefined, { skip: !me });
+  const { data: favorites, isError, error } = useGetFavoritesQuery(undefined, { skip: !me || isStaff(me.role) });
 
   if (isError) return <FormError message={getErrorMessage(error)} />;
   if (!favorites) return <ProductGridSkeleton />;

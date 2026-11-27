@@ -26,6 +26,7 @@ import {
   StatTilesSkeleton,
   WeekChart,
 } from '@/features/staff/components/staff-panel';
+import { StaffMembers } from '@/features/staff/components/staff-members';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { DeliveryTask } from '@/lib/api/types';
 import { formatDateTime, formatMinutes, formatPrice, itemsLabel, ordersLabel } from '@/lib/format';
@@ -153,6 +154,9 @@ export function DeliveryBoard() {
           />
         </StatsRow>
       )}
+
+      {/* Администратор заводит курьеров прямо здесь */}
+      {isAdmin && <StaffMembers role="COURIER" />}
     </div>
   );
 }

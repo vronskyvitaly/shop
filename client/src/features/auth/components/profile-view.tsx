@@ -1,7 +1,19 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ChevronRight, Heart, LayoutDashboard, LogOut, Package, ShieldCheck, ShoppingCart } from 'lucide-react';
+import {
+  ChevronRight,
+  Clock,
+  KeyRound,
+  Heart,
+  LayoutDashboard,
+  LogOut,
+  Package,
+  ShieldCheck,
+  ShoppingCart,
+  Truck,
+  Warehouse,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -16,7 +28,8 @@ import { useGetCartQuery, useGetFavoritesQuery } from '@/features/cart/api';
 import { useGetMyOrdersQuery } from '@/features/orders/api';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { User } from '@/lib/api/types';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
+import { isStaff, STAFF_HOME, type StaffRole } from '@/lib/staff';
 import { showToast } from '@/lib/toast';
 import {
   changePasswordSchema,
@@ -24,7 +37,12 @@ import {
   type ChangePasswordValues,
   type ProfileValues,
 } from '@/lib/validation/auth.schemas';
-import { useChangePasswordMutation, useLogoutMutation, useUpdateProfileMutation } from '../api';
+import {
+  useChangePasswordMutation,
+  useLogoutMutation,
+  useRequestPasswordResetMutation,
+  useUpdateProfileMutation,
+} from '../api';
 import { useRequireAuth } from '../use-require-auth';
 
 export function ProfileView() {
@@ -35,14 +53,16 @@ export function ProfileView() {
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
       <div className="flex flex-col gap-4">
         <ProfileCard me={me} />
-        <QuickLinks isAdmin={me.role === 'ADMIN'} />
+        {/* Сборщик и курьер не покупают: вместо заказов, корзины и адресов — ссылка на их доску */}
+        {isStaff(me.role) ? <StaffLinks role={me.role} /> : <QuickLinks isAdmin={me.role === 'ADMIN'} />}
       </div>
       <div className="flex flex-col gap-4">
         <h1 className="text-2xl font-bold">Профиль</h1>
         {/* key: после сохранения форма начинает с новых данных */}
         <ProfileForm key={me.name} me={me} />
-        <AddressesCard defaultRecipient={me.name ?? ''} />
-        <PasswordForm />
+        {!isStaff(me.role) && <AddressesCard defaultRecipient={me.name ?? ''} />}
+        {/* Сотрудник пароль не меняет — только просит новый у администратора */}
+        {isStaff(me.role) ? <StaffPasswordCard requestedAt={me.resetRequestedAt ?? null} /> : <PasswordForm />}
       </div>
     </div>
   );
@@ -99,6 +119,21 @@ function QuickLinks({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
+function StaffLinks({ role }: { role: StaffRole }) {
+  return (
+    <Card className="flex flex-col gap-2 p-2">
+      {role === 'PICKER' ? (
+        <QuickLink href={STAFF_HOME.PICKER} icon={<Warehouse />} label="Склад" />
+      ) : (
+        <QuickLink href={STAFF_HOME.COURIER} icon={<Truck />} label="Доставка" />
+      )}
+      <p className="px-3 pb-2 text-xs text-zinc-500">
+        Это рабочий аккаунт. Чтобы купить что-то для себя, войдите с личного аккаунта
+      </p>
+    </Card>
+  );
+}
+
 function QuickLink({ href, icon, label, count }: { href: string; icon: ReactNode; label: string; count?: number }) {
   return (
     <Link href={href} className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm transition hover:bg-zinc-50">
@@ -139,6 +174,41 @@ function ProfileForm({ me }: { me: User }) {
           Сохранить
         </Button>
       </form>
+    </Card>
+  );
+}
+
+// Пароль рабочего аккаунта меняет администратор: сотрудник отправляет запрос, администратор присылает ссылку,
+// по ней сотрудник задаёт новый пароль сам
+function StaffPasswordCard({ requestedAt }: { requestedAt: string | null }) {
+  const [requestReset, { isLoading, isError, error }] = useRequestPasswordResetMutation();
+
+  const onClick = async () => {
+    const result = await requestReset();
+    if (!result.error)
+      showToast({ title: 'Запрос отправлен', description: 'Администратор пришлёт ссылку для нового пароля' });
+  };
+
+  return (
+    <Card className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-lg font-semibold">Пароль</h2>
+        <p className="text-sm text-zinc-500">
+          Пароль рабочего аккаунта меняет администратор. Забыли его или хотите сменить — отправьте запрос: администратор
+          пришлёт ссылку, по ней вы зададите новый пароль сами
+        </p>
+      </div>
+      {requestedAt && (
+        <p className="flex items-center gap-2 rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">
+          <Clock className="size-4 shrink-0" />
+          Запрос отправлен {formatDateTime(requestedAt)}. Ждите ссылку от администратора
+        </p>
+      )}
+      <FormError message={isError ? getErrorMessage(error) : undefined} />
+      <Button variant="outline" className="self-start" loading={isLoading} onClick={onClick}>
+        <KeyRound className="size-4" />
+        {requestedAt ? 'Напомнить ещё раз' : 'Запросить новую ссылку'}
+      </Button>
     </Card>
   );
 }

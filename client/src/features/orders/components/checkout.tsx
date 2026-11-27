@@ -15,6 +15,7 @@ import { useCreateAddressMutation, useGetAddressesQuery } from '@/features/addre
 import { useRequireAuth } from '@/features/auth/use-require-auth';
 import { useGetCartQuery } from '@/features/cart/api';
 import { CartSkeleton } from '@/features/cart/components/cart-view';
+import { isStaff } from '@/lib/staff';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { Address, Cart } from '@/lib/api/types';
 import { formatPrice, itemsLabel } from '@/lib/format';
@@ -26,8 +27,10 @@ const MAX_ADDRESSES = 10; // как на сервере
 
 export function Checkout() {
   const me = useRequireAuth();
-  const { data: cart } = useGetCartQuery(undefined, { skip: !me });
-  const { data: addresses, isError: addressesFailed } = useGetAddressesQuery(undefined, { skip: !me });
+  const { data: cart } = useGetCartQuery(undefined, { skip: !me || isStaff(me.role) });
+  const { data: addresses, isError: addressesFailed } = useGetAddressesQuery(undefined, {
+    skip: !me || isStaff(me.role),
+  });
   // Адреса не загрузились — не блокируем заказ, просто без сохранённых
   if (!cart || !me || (!addresses && !addressesFailed)) return <CartSkeleton />;
   // Форма создаётся, когда всё загружено: в неё подставляются основной адрес или имя пользователя
@@ -257,7 +260,7 @@ function CheckoutForm({ cart, userName, addresses }: { cart: Cart; userName: str
         <ul className="-mx-1 flex max-h-80 flex-col divide-y divide-zinc-100 overflow-y-auto px-1">
           {cart.items.map((item) => (
             <li key={item.productId} className="flex items-center gap-3 py-2.5">
-              <ProductImage icon={item.product.icon} className="w-12 shrink-0" />
+              <ProductImage icon={item.product.icon} src={item.product.imageUrl} className="w-12 shrink-0" />
               <div className="min-w-0 flex-1">
                 <p className="line-clamp-2 text-sm leading-snug">{item.product.title}</p>
                 <p className="text-xs text-zinc-500">

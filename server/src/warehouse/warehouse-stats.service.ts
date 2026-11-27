@@ -17,8 +17,14 @@ const RECENT_LIMIT = 5;
 export class WarehouseStatsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async forUser(user: AuthUser) {
-    const mine = user.role === 'ADMIN' ? {} : { pickerId: user.id };
+  // Сборщик — свои цифры, администратор — общие по всем сборщикам
+  forUser(user: AuthUser) {
+    return this.forPicker(user.role === 'ADMIN' ? undefined : user.id);
+  }
+
+  // pickerId не задан — по всем сборщикам. Задан — цифры одного (его страница у администратора)
+  async forPicker(pickerId?: number) {
+    const mine = pickerId === undefined ? {} : { pickerId };
     const [done, total, queue, inProgress] = await Promise.all([
       this.prisma.pickTask.findMany({
         where: { ...mine, status: 'DONE', doneAt: { gte: statsPeriodStart() } },

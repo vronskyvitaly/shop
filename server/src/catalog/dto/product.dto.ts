@@ -57,6 +57,13 @@ export class CreateProductDto {
   @IsIn(PRODUCT_ICONS)
   readonly icon: string;
 
+  // Фото из S3 (ссылку возвращает POST /admin/products/images); null — убрать фото, остаётся иконка.
+  // Что ссылка ведёт в наш бакет, проверяет ProductsService
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  readonly imageUrl?: string | null;
+
   @IsInt()
   readonly categoryId: number;
 

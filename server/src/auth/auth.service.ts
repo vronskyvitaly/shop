@@ -1,4 +1,10 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { Role } from '@prisma/client';
@@ -9,7 +15,9 @@ import { CreateUserDto } from '../users/dto/create-user.dto.js';
 import { UsersService } from '../users/users.service.js';
 import { ACCESS_TTL_SECONDS, REFRESH_TTL_SECONDS } from './auth.cookies.js';
 import type { AccessPayload, RefreshPayload } from './auth.types.js';
+import type { AcceptInviteDto } from './dto/invite.dto.js';
 import { LoginDto } from './dto/login.dto.js';
+import { hashLinkToken } from './staff.js';
 import { ChangePasswordDto } from './dto/profile.dto.js';
 
 // Что нужно, чтобы выпустить пару токенов
@@ -53,6 +61,97 @@ export class AuthService {
     return { user: safeUser, tokens };
   }
 
+  // Страница приглашения: кого и на какую роль пригласили. Без входа — у сотрудника ещё нет аккаунта
+  async findInvite(token: string) {
+    const invite = await this.prisma.staffInvite.findUnique({
+      where: { tokenHash: hashLinkToken(token) },
+      select: { email: true, name: true, role: true, expiresAt: true },
+    });
+    if (!invite || invite.expiresAt < new Date())
+      throw new NotFoundException(
+        'Приглашение не найдено или устарело — попросите администратора прислать новую ссылку',
+      );
+    return invite;
+  }
+
+  // Сотрудник задаёт пароль: создаём аккаунт с ролью из приглашения и сразу входим.
+  // Приглашение удаляется в той же транзакции — ссылка одноразовая
+  async acceptInvite(token: string, dto: AcceptInviteDto) {
+    const { email, name, role } = await this.findInvite(token);
+    // Пока приглашение ждало, на эту почту могли зарегистрироваться
+    if (
+      await this.prisma.user.findUnique({
+        where: { email },
+        select: { id: true },
+      })
+    )
+      throw new ConflictException(
+        'На эту почту уже есть аккаунт — попросите администратора пригласить другую почту',
+      );
+    const password = await hash(dto.password, 10);
+    const user = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.staffInvite.deleteMany({
+        where: { tokenHash: hashLinkToken(token) },
+      });
+      // Два одновременных запроса с одной ссылкой: второй уже не найдёт приглашение
+      if (!count) throw new NotFoundException('Приглашение уже принято');
+      return tx.user.create({
+        data: { email, name, role, password },
+        omit: { password: true },
+      });
+    });
+    const tokens = await this.createSession(user);
+    return { user, tokens };
+  }
+
+  // Страница сброса пароля: чей аккаунт. Без входа — старый пароль уже не работает
+  async findPasswordReset(token: string) {
+    const reset = await this.prisma.passwordReset.findUnique({
+      where: { tokenHash: hashLinkToken(token) },
+      select: {
+        expiresAt: true,
+        user: { select: { email: true, name: true, role: true } },
+      },
+    });
+    if (!reset || reset.expiresAt < new Date())
+      throw new NotFoundException(
+        'Ссылка не найдена или устарела — попросите администратора сбросить пароль ещё раз',
+      );
+    return { ...reset.user, expiresAt: reset.expiresAt };
+  }
+
+  // Сотрудник просит новый пароль — администратор видит запрос у него на странице и на карточке
+  async requestPasswordReset(userId: number) {
+    const { resetRequestedAt } = await this.prisma.user.update({
+      where: { id: userId },
+      data: { resetRequestedAt: new Date() },
+      select: { resetRequestedAt: true },
+    });
+    return { resetRequestedAt };
+  }
+
+  // Сотрудник задаёт новый пароль и сразу входит. Ссылка одноразовая: запись сброса удаляется
+  async resetPassword(token: string, dto: AcceptInviteDto) {
+    await this.findPasswordReset(token);
+    const password = await hash(dto.password, 10);
+    const user = await this.prisma.$transaction(async (tx) => {
+      const reset = await tx.passwordReset.findUnique({
+        where: { tokenHash: hashLinkToken(token) },
+        select: { userId: true },
+      });
+      // Два одновременных запроса с одной ссылкой: второй уже не найдёт сброс
+      if (!reset) throw new NotFoundException('Ссылка уже использована');
+      await tx.passwordReset.delete({ where: { userId: reset.userId } });
+      return tx.user.update({
+        where: { id: reset.userId },
+        data: { password, resetRequestedAt: null },
+        omit: { password: true },
+      });
+    });
+    const tokens = await this.createSession(user);
+    return { user, tokens };
+  }
+
   // Ротация: старый refresh-токен становится недействительным, выдаётся новая пара
   async refresh(refreshToken: string | undefined): Promise<Tokens> {
     const payload = await this.verifyRefresh(refreshToken);
@@ -61,13 +160,18 @@ export class AuthService {
       include: { user: { select: { id: true, email: true, role: true } } },
     });
 
-    if (!session || session.userId !== payload.sub || session.expiresAt < new Date()) {
+    if (
+      !session ||
+      session.userId !== payload.sub ||
+      session.expiresAt < new Date()
+    ) {
       throw new UnauthorizedException('Session expired');
     }
 
     const expected = Buffer.from(session.tokenHash, 'hex');
     const actual = sha256(refreshToken!);
-    const hashMatches = expected.length === actual.length && timingSafeEqual(actual, expected);
+    const hashMatches =
+      expected.length === actual.length && timingSafeEqual(actual, expected);
     if (!hashMatches) {
       // Токен подписан верно, но уже был заменён — его кто-то переиспользует. Закрываем сессию.
       await this.prisma.session.delete({ where: { id: session.id } });
@@ -78,12 +182,21 @@ export class AuthService {
   }
 
   // 400, а не 401 на неверный пароль: на 401 клиент решил бы, что истёк токен, и пошёл бы делать refresh
-  async changePassword(userId: number, dto: ChangePasswordDto, refreshToken: string | undefined) {
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  async changePassword(
+    userId: number,
+    dto: ChangePasswordDto,
+    refreshToken: string | undefined,
+  ) {
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+    });
     if (!(await compare(dto.currentPassword, user.password))) {
       throw new BadRequestException('Неверный текущий пароль');
     }
-    await this.prisma.user.update({ where: { id: userId }, data: { password: await hash(dto.newPassword, 10) } });
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { password: await hash(dto.newPassword, 10) },
+    });
 
     // Пароль меняют, в том числе если боятся, что его узнали: закрываем все сессии, кроме текущей.
     // Нет валидной refresh-куки — закрываем все (текущая доживёт до конца access-токена, потом — вход заново)
@@ -92,14 +205,19 @@ export class AuthService {
       () => undefined,
     );
     await this.prisma.session.deleteMany({
-      where: { userId, ...(currentSessionId ? { id: { not: currentSessionId } } : {}) },
+      where: {
+        userId,
+        ...(currentSessionId ? { id: { not: currentSessionId } } : {}),
+      },
     });
   }
 
   async logout(refreshToken: string | undefined) {
     try {
       const payload = await this.verifyRefresh(refreshToken);
-      await this.prisma.session.deleteMany({ where: { id: payload.sid, userId: payload.sub } });
+      await this.prisma.session.deleteMany({
+        where: { id: payload.sid, userId: payload.sub },
+      });
     } catch {
       // Токен битый или истёк — выходим всё равно, куки очистит контроллер
     }
@@ -107,13 +225,21 @@ export class AuthService {
 
   private async createSession(user: TokenUser): Promise<Tokens> {
     const session = await this.prisma.session.create({
-      data: { userId: user.id, tokenHash: '', expiresAt: this.refreshExpiresAt() },
+      data: {
+        userId: user.id,
+        tokenHash: '',
+        expiresAt: this.refreshExpiresAt(),
+      },
     });
     return this.rotate(session.id, user);
   }
 
   private async rotate(sessionId: number, user: TokenUser): Promise<Tokens> {
-    const accessPayload: AccessPayload = { sub: user.id, email: user.email, role: user.role };
+    const accessPayload: AccessPayload = {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+    };
     const refreshPayload: RefreshPayload = { sub: user.id, sid: sessionId };
 
     const [accessToken, refreshToken] = await Promise.all([
@@ -132,13 +258,18 @@ export class AuthService {
 
     await this.prisma.session.update({
       where: { id: sessionId },
-      data: { tokenHash: sha256(refreshToken).toString('hex'), expiresAt: this.refreshExpiresAt() },
+      data: {
+        tokenHash: sha256(refreshToken).toString('hex'),
+        expiresAt: this.refreshExpiresAt(),
+      },
     });
 
     return { accessToken, refreshToken };
   }
 
-  private async verifyRefresh(token: string | undefined): Promise<RefreshPayload> {
+  private async verifyRefresh(
+    token: string | undefined,
+  ): Promise<RefreshPayload> {
     if (!token) throw new UnauthorizedException('No refresh token');
     try {
       return await this.jwt.verifyAsync<RefreshPayload>(token, {

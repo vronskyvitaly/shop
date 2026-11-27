@@ -13,6 +13,7 @@ const productSelect = {
   price: true,
   oldPrice: true,
   icon: true,
+  imageUrl: true,
   stock: true,
   isActive: true,
 } as const;

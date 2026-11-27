@@ -1,4 +1,10 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiCookieAuth,
   ApiForbiddenResponse,
@@ -25,5 +31,12 @@ export class DeliveryStatsController {
   @Get()
   get(@CurrentUser() user: AuthUser) {
     return this.stats.forUser(user);
+  }
+
+  // Цифры одного курьера — для его страницы в админке
+  @Get('couriers/:id')
+  @Roles('ADMIN')
+  courier(@Param('id', ParseIntPipe) id: number) {
+    return this.stats.forCourier(id);
   }
 }

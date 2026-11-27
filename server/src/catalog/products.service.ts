@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import { paginate, toPage } from '../common/pagination.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ShopGateway } from '../realtime/shop.gateway.js';
+import { StorageService } from '../storage/storage.service.js';
 import {
   AdminFindProductsQuery,
   CreateProductDto,
@@ -43,6 +44,7 @@ export class ProductsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gateway: ShopGateway,
+    private readonly storage: StorageService,
   ) {}
 
   // Каталог. includeHidden — для админки: показывает и скрытые товары.
@@ -89,6 +91,7 @@ export class ProductsService {
 
   async create(dto: CreateProductDto) {
     this.assertPrices(dto.price, dto.oldPrice);
+    this.assertImage(dto.imageUrl);
     const product = await this.prisma.product.create({
       data: { ...dto, searchText: toSearchText(dto.title, dto.brand) },
       include: productInclude,
@@ -99,6 +102,7 @@ export class ProductsService {
 
   async update(id: number, dto: UpdateProductDto) {
     const current = await this.findOne(id, { includeHidden: true });
+    this.assertImage(dto.imageUrl);
     this.assertPrices(
       dto.price ?? current.price,
       dto.oldPrice === undefined ? current.oldPrice : dto.oldPrice,
@@ -126,5 +130,13 @@ export class ProductsService {
     if (oldPrice != null && oldPrice <= price) {
       throw new BadRequestException('Старая цена должна быть больше текущей');
     }
+  }
+
+  // Фото — только из нашего бакета: иначе в карточку можно подставить любой сторонний адрес
+  private assertImage(imageUrl: string | null | undefined) {
+    if (imageUrl && !this.storage.isOwnUrl(imageUrl))
+      throw new BadRequestException(
+        'Фото товара загружается через админку — чужие ссылки не принимаются',
+      );
   }
 }

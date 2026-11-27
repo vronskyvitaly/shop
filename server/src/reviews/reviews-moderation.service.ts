@@ -31,7 +31,7 @@ export class ReviewsModerationService {
         orderBy: { updatedAt: query.status === 'PENDING' ? 'asc' : 'desc' },
         include: {
           user: { select: { id: true, email: true, name: true } },
-          product: { select: { id: true, title: true, icon: true } },
+          product: { select: { id: true, title: true, icon: true, imageUrl: true } },
         },
         ...paginate(query),
       }),

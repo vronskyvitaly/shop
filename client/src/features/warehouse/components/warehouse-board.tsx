@@ -18,6 +18,7 @@ import {
   StatTilesSkeleton,
   WeekChart,
 } from '@/features/staff/components/staff-panel';
+import { StaffMembers } from '@/features/staff/components/staff-members';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { PickTask } from '@/lib/api/types';
 import { formatDateTime, formatMinutes, itemsLabel, ordersLabel } from '@/lib/format';
@@ -137,6 +138,9 @@ export function WarehouseBoard() {
           />
         </StatsRow>
       )}
+
+      {/* Администратор заводит сборщиков прямо здесь */}
+      {isAdmin && <StaffMembers role="PICKER" />}
     </div>
   );
 }

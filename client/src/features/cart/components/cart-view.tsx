@@ -9,6 +9,7 @@ import { Card, EmptyState } from '@/components/ui/card';
 import { FormError } from '@/components/ui/form-error';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useRequireAuth } from '@/features/auth/use-require-auth';
+import { isStaff } from '@/lib/staff';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { Cart } from '@/lib/api/types';
 import { formatPrice, itemsLabel } from '@/lib/format';
@@ -18,7 +19,7 @@ import { AddToCartButton } from './cart-controls';
 
 export function CartView() {
   const me = useRequireAuth();
-  const { data: cart, isError, error } = useGetCartQuery(undefined, { skip: !me });
+  const { data: cart, isError, error } = useGetCartQuery(undefined, { skip: !me || isStaff(me.role) });
   const [remove] = useRemoveFromCartMutation();
   const [clear, clearState] = useClearCartMutation();
 
@@ -50,7 +51,7 @@ export function CartView() {
           {cart.items.map(({ product, quantity, available }) => (
             <li key={product.id} className={`flex gap-3 py-4 sm:gap-4 ${available ? '' : 'opacity-60'}`}>
               <Link href={`/product/${product.id}`} className="w-20 shrink-0 sm:w-24">
-                <ProductImage icon={product.icon} />
+                <ProductImage icon={product.icon} src={product.imageUrl} alt={product.title} />
               </Link>
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <Link href={`/product/${product.id}`} className="line-clamp-2 text-sm hover:text-blue-600">

@@ -20,14 +20,19 @@ import { IconGlyph } from '@/components/product-icon';
 import { useGetMeQuery, useLogoutMutation } from '@/features/auth/api';
 import { useGetCartQuery, useGetFavoritesQuery } from '@/features/cart/api';
 import { useGetCategoriesQuery } from '@/features/catalog/api';
+import { isStaff, STAFF_HOME, type StaffRole } from '@/lib/staff';
 
 export const STORE_NAME = 'Маркет';
 
 export function Header() {
   const { data: me } = useGetMeQuery();
-  // Корзину и избранное спрашиваем только у вошедшего: у гостя будет 401 → лишний refresh
-  const { data: cart } = useGetCartQuery(undefined, { skip: !me });
-  const { data: favorites } = useGetFavoritesQuery(undefined, { skip: !me });
+  // Сборщик и курьер не покупают: у них нет каталога, поиска, корзины и заказов — только своя доска
+  const staff = isStaff(me?.role);
+  // Корзину и избранное спрашиваем только у покупателя: у гостя будет 401, у сотрудника — 403
+  const { data: cart } = useGetCartQuery(undefined, { skip: !me || staff });
+  const { data: favorites } = useGetFavoritesQuery(undefined, { skip: !me || staff });
+
+  if (me && isStaff(me.role)) return <StaffHeader role={me.role} name={me.name ?? me.email} />;
 
   return (
     <header className="sticky top-0 z-40 bg-white shadow-sm">
@@ -45,9 +50,6 @@ export function Header() {
           {me?.role === 'ADMIN' && (
             <NavIcon href="/admin" label="Админка" icon={<LayoutDashboard className="size-6" />} />
           )}
-          {/* Сотрудникам — их рабочее место. Админ открывает доски из админки, чтобы не тесно было в шапке */}
-          {me?.role === 'PICKER' && <NavIcon href="/warehouse" label="Склад" icon={<Warehouse className="size-6" />} />}
-          {me?.role === 'COURIER' && <NavIcon href="/delivery" label="Доставка" icon={<Truck className="size-6" />} />}
           <NavIcon href="/orders" label="Заказы" icon={<Package className="size-6" />} />
           <NavIcon href="/favorites" label="Избранное" icon={<Heart className="size-6" />} count={favorites?.length} />
           <NavIcon href="/cart" label="Корзина" icon={<ShoppingCart className="size-6" />} count={cart?.count} />
@@ -57,6 +59,31 @@ export function Header() {
           ) : (
             <NavIcon href="/login" label="Войти" icon={<User className="size-6" />} />
           )}
+        </nav>
+      </div>
+    </header>
+  );
+}
+
+// Шапка сборщика и курьера: логотип ведёт на их доску, рядом — только доска и профиль
+function StaffHeader({ role, name }: { role: StaffRole; name: string }) {
+  const home = STAFF_HOME[role];
+  return (
+    <header className="sticky top-0 z-40 bg-white shadow-sm">
+      <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4">
+        <Link href={home} className="shrink-0 text-2xl font-black tracking-tight text-blue-600">
+          {STORE_NAME}
+        </Link>
+        <span className="hidden rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-600 sm:inline">
+          {role === 'PICKER' ? 'Сборщик' : 'Курьер'}
+        </span>
+        <nav className="ml-auto flex shrink-0 items-center">
+          {role === 'PICKER' ? (
+            <NavIcon href={home} label="Склад" icon={<Warehouse className="size-6" />} />
+          ) : (
+            <NavIcon href={home} label="Доставка" icon={<Truck className="size-6" />} />
+          )}
+          <ProfileMenu name={name} staff />
         </nav>
       </div>
     </header>
@@ -205,7 +232,7 @@ function CatalogMenu() {
   );
 }
 
-function ProfileMenu({ name }: { name: string }) {
+function ProfileMenu({ name, staff = false }: { name: string; staff?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
@@ -232,13 +259,16 @@ function ProfileMenu({ name }: { name: string }) {
           >
             Профиль
           </Link>
-          <Link
-            href="/orders"
-            onClick={() => setOpen(false)}
-            className="block rounded-xl px-3 py-2 text-sm hover:bg-zinc-100"
-          >
-            Мои заказы
-          </Link>
+          {/* У сотрудника заказов нет — покупает он с личного аккаунта */}
+          {!staff && (
+            <Link
+              href="/orders"
+              onClick={() => setOpen(false)}
+              className="block rounded-xl px-3 py-2 text-sm hover:bg-zinc-100"
+            >
+              Мои заказы
+            </Link>
+          )}
           <button
             type="button"
             disabled={isLoading}

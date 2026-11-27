@@ -1,10 +1,10 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff, Pencil, Plus, Search, Trash } from 'lucide-react';
+import { Eye, EyeOff, ImagePlus, Loader2, Pencil, Plus, Search, Trash } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { IconGlyph, PRODUCT_ICONS, ProductImage } from '@/components/product-icon';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { Field, Select, TextArea } from '@/components/ui/field';
 import { FormError } from '@/components/ui/form-error';
 import { Pagination } from '@/components/ui/pagination';
 import { useGetCategoriesQuery } from '@/features/catalog/api';
+import { ProductCard, type ProductCardData } from '@/features/catalog/components/product-card';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { Product, StockFilter } from '@/lib/api/types';
 import { formatPrice } from '@/lib/format';
@@ -24,6 +25,7 @@ import {
   useGetAdminProductQuery,
   useGetAdminProductsQuery,
   useUpdateProductMutation,
+  useUploadProductImageMutation,
 } from '../api';
 import { AdminSkeleton } from './admin-shell';
 
@@ -137,7 +139,7 @@ export function ProductsAdmin() {
                 <tr key={product.id} className={product.isActive ? '' : 'bg-zinc-50 text-zinc-400'}>
                   <td className="px-4 py-2">
                     <div className="flex items-center gap-3">
-                      <ProductImage icon={product.icon} className="w-10 shrink-0" />
+                      <ProductImage icon={product.icon} src={product.imageUrl} className="w-10 shrink-0" />
                       <div className="min-w-0">
                         <Link
                           href={`/admin/products/${product.id}`}
@@ -252,11 +254,28 @@ function ProductForm({ product }: { product?: Product }) {
       oldPrice: product?.oldPrice ?? '',
       stock: product?.stock ?? 0,
       icon: (product?.icon as ProductFormInput['icon']) ?? 'package',
+      imageUrl: product?.imageUrl ?? null,
       categoryId: product?.categoryId ?? '',
       isActive: product?.isActive ?? true,
     },
   });
-  const icon = useWatch({ control, name: 'icon' });
+  // Всё, что видно в карточке каталога, — для превью под формой
+  const [icon, imageUrl, title, brand, price, oldPrice, stock] = useWatch({
+    control,
+    name: ['icon', 'imageUrl', 'title', 'brand', 'price', 'oldPrice', 'stock'],
+  });
+  const preview: ProductCardData = {
+    id: product?.id ?? 0,
+    title: title.trim() || 'Название товара',
+    brand: brand.trim() || null,
+    price: toNumber(price) ?? 0,
+    oldPrice: toNumber(oldPrice) ?? null,
+    stock: toNumber(stock) ?? 0,
+    icon,
+    imageUrl,
+    rating: product?.rating ?? 0,
+    reviewsCount: product?.reviewsCount ?? 0,
+  };
 
   const onSubmit = async (values: ProductFormValues) => {
     const body = { ...values, brand: values.brand || null, oldPrice: values.oldPrice === '' ? null : values.oldPrice };
@@ -324,10 +343,17 @@ function ProductForm({ product }: { product?: Product }) {
         </Card>
 
         <Card className="flex flex-col gap-3 self-start">
-          <h2 className="font-semibold">Изображение</h2>
-          <ProductImage icon={icon} iconClassName="size-1/3" />
-          <p className="text-xs text-zinc-500">
-            Пока вместо фото — иконка. Загрузка фото появится вместе с хранилищем S3.
+          <h2 className="font-semibold">Фото</h2>
+          <Controller
+            control={control}
+            name="imageUrl"
+            render={({ field }) => (
+              <ImageUploader icon={icon} alt={title} value={field.value} onChange={field.onChange} />
+            )}
+          />
+          <h3 className="pt-1 text-sm font-medium">Иконка</h3>
+          <p className="-mt-2 text-xs text-zinc-500">
+            {imageUrl ? 'Запасной вариант: покажется, если фото убрать' : 'Показывается вместо фото, пока его нет'}
           </p>
           <Controller
             control={control}
@@ -354,6 +380,17 @@ function ProductForm({ product }: { product?: Product }) {
         </Card>
       </div>
 
+      {/* Карточка обновляется на лету — так товар будет выглядеть в каталоге */}
+      <Card className="flex flex-col gap-4">
+        <div>
+          <h2 className="font-semibold">Так товар будет выглядеть в каталоге</h2>
+          <p className="text-sm text-zinc-500">Карточка меняется сразу, как вы правите поля и фото</p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 rounded-2xl bg-zinc-100 p-3 sm:grid-cols-3 lg:grid-cols-4">
+          <ProductCard product={preview} preview />
+        </div>
+      </Card>
+
       <FormError message={state.isError ? getErrorMessage(state.error) : undefined} />
       <div className="flex gap-2">
         <Button type="submit" loading={state.isLoading}>
@@ -364,5 +401,103 @@ function ProductForm({ product }: { product?: Product }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+// Число из поля формы для превью: пустое или нечисловое — null
+function toNumber(value: unknown) {
+  const number = typeof value === 'number' ? value : Number(value);
+  return value === '' || Number.isNaN(number) ? null : number;
+}
+
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
+const MAX_IMAGE_MB = 5;
+
+// Фото товара: перетащить файл или выбрать. Загружается в S3 сразу, в форму попадает ссылка —
+// сохраняется вместе с товаром. Тип и размер проверяем и здесь (быстрый ответ), и на сервере
+function ImageUploader({
+  icon,
+  alt,
+  value,
+  onChange,
+}: {
+  icon: string;
+  alt: string;
+  value: string | null;
+  onChange: (url: string | null) => void;
+}) {
+  const [upload, { isLoading }] = useUploadProductImageMutation();
+  const [error, setError] = useState<string>();
+  const [dragging, setDragging] = useState(false);
+  const inputId = useId();
+
+  const send = async (file: File | undefined) => {
+    if (!file) return;
+    setError(undefined);
+    if (!IMAGE_TYPES.includes(file.type)) return setError('Нужна картинка JPEG, PNG, WebP или AVIF');
+    if (file.size > MAX_IMAGE_MB * 1024 * 1024) return setError(`Файл больше ${MAX_IMAGE_MB} МБ`);
+    const result = await upload(file);
+    if (result.data) onChange(result.data.url);
+    else setError(getErrorMessage(result.error));
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <label
+        htmlFor={inputId}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          void send(event.dataTransfer.files[0]);
+        }}
+        className={`group relative block cursor-pointer overflow-hidden rounded-xl border-2 border-dashed transition ${
+          dragging ? 'border-blue-500 bg-blue-50' : 'border-transparent hover:border-blue-300'
+        }`}
+      >
+        <ProductImage icon={icon} src={value} alt={alt} iconClassName="size-1/3" />
+        {/* Подсказка поверх: на пустом фото — всегда, на загруженном — при наведении */}
+        <span
+          className={`absolute inset-0 flex flex-col items-center justify-center gap-1 bg-zinc-900/55 text-center text-sm font-medium text-white transition ${
+            value && !isLoading && !dragging ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
+          }`}
+        >
+          {isLoading ? (
+            <>
+              <Loader2 className="size-6 animate-spin" />
+              Загружаем…
+            </>
+          ) : (
+            <>
+              <ImagePlus className="size-6" />
+              {value ? 'Заменить фото' : 'Перетащите фото или нажмите'}
+              <span className="text-xs font-normal opacity-80">JPEG, PNG, WebP, AVIF до {MAX_IMAGE_MB} МБ</span>
+            </>
+          )}
+        </span>
+      </label>
+      <input
+        id={inputId}
+        type="file"
+        accept={IMAGE_TYPES.join(',')}
+        className="sr-only"
+        disabled={isLoading}
+        onChange={(event) => {
+          void send(event.target.files?.[0]);
+          event.target.value = ''; // тот же файл можно выбрать снова
+        }}
+      />
+      {error && <p className="text-xs text-rose-600">{error}</p>}
+      {value && (
+        <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => onChange(null)}>
+          <Trash className="size-3.5" />
+          Убрать фото
+        </Button>
+      )}
+    </div>
   );
 }

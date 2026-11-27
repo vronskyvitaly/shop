@@ -2,17 +2,16 @@
 
 import { SearchX } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { IconGlyph } from '@/components/product-icon';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/card';
 import { FormError } from '@/components/ui/form-error';
 import { NativeSelect } from '@/components/ui/native-select';
-import { Pagination } from '@/components/ui/pagination';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { CategoryWithCount, ProductSort, ProductsQuery } from '@/lib/api/types';
 import { plural } from '@/lib/format';
-import { useGetCategoriesQuery, useGetProductsQuery } from '../api';
+import { useGetCatalogInfiniteQuery, useGetCategoriesQuery } from '../api';
 import { BannerCarousel } from './banner-carousel';
 import { ProductCard, ProductGridSkeleton } from './product-card';
 
@@ -26,32 +25,71 @@ const SORTS: { value: ProductSort; label: string }[] = [
 
 const toNumber = (value: string | null) => (value && Number.isFinite(Number(value)) ? Number(value) : undefined);
 
+type CatalogQuery = Omit<ProductsQuery, 'page'>;
+const PAGE_SIZE = 20;
+
+// Конец списка: невидимый маркер догружает следующую порцию, когда до него остаётся ~600px прокрутки.
+// Кнопка — запасной путь (клавиатура, старые браузеры, если наблюдатель не сработал)
+function LoadMore({ hasMore, loading, onLoad }: { hasMore: boolean; loading: boolean; onLoad: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // onLoad меняется каждый рендер — держим последний в ref, чтобы не пересоздавать наблюдатель
+  const onLoadRef = useRef(onLoad);
+  useEffect(() => {
+    onLoadRef.current = onLoad;
+  });
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || !hasMore || loading) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) onLoadRef.current();
+      },
+      { rootMargin: '600px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMore, loading]);
+
+  if (!hasMore) return <p className="py-4 text-center text-sm text-zinc-400">Вы посмотрели все товары</p>;
+  return (
+    <div ref={ref} className="flex justify-center py-4">
+      <Button variant="secondary" loading={loading} onClick={onLoad}>
+        Показать ещё
+      </Button>
+    </div>
+  );
+}
+
 // Каталог: все фильтры в URL — ссылкой можно поделиться, «Назад» возвращает прошлые фильтры
 export function Catalog() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const query: ProductsQuery = {
+  const query: CatalogQuery = {
     search: searchParams.get('search') || undefined,
     categoryId: toNumber(searchParams.get('categoryId')),
     minPrice: toNumber(searchParams.get('minPrice')),
     maxPrice: toNumber(searchParams.get('maxPrice')),
     sort: (searchParams.get('sort') as ProductSort | null) ?? undefined,
-    page: toNumber(searchParams.get('page')) ?? 1,
-    limit: 20,
+    limit: PAGE_SIZE,
   };
-  const { data, isFetching, isError, error } = useGetProductsQuery(query);
+  // Страниц нет: товары догружаются порциями, пока пользователь листает вниз
+  const { data, isFetching, isFetchingNextPage, hasNextPage, fetchNextPage, isError, error } =
+    useGetCatalogInfiniteQuery(query);
   const { data: categories } = useGetCategoriesQuery();
+  const products = data?.pages.flatMap((page) => page.items);
+  const total = data?.pages[0]?.total;
 
-  // Меняем часть параметров; любой новый фильтр сбрасывает страницу на первую
-  const update = (changes: Partial<Record<keyof ProductsQuery, string | number | undefined>>) => {
+  // Меняем часть фильтров — список начинается заново с первой порции (другой ключ кеша)
+  const update = (changes: Partial<Record<keyof CatalogQuery, string | number | undefined>>) => {
     const params = new URLSearchParams(searchParams);
-    if (!('page' in changes)) params.delete('page');
+    params.delete('page'); // старые ссылки с ?page= — страниц больше нет
     for (const [key, value] of Object.entries(changes)) {
       if (value === undefined || value === '') params.delete(key);
       else params.set(key, String(value));
     }
     const qs = params.toString();
-    router.push(qs ? `/?${qs}` : '/', { scroll: 'page' in changes });
+    router.push(qs ? `/?${qs}` : '/', { scroll: false });
   };
 
   const category = categories?.find((c) => c.id === query.categoryId);
@@ -74,9 +112,9 @@ export function Catalog() {
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h1 className="text-2xl font-bold">{title}</h1>
-              {data && (
+              {total !== undefined && (
                 <p className="text-sm text-zinc-500">
-                  {data.total} {plural(data.total, ['товар', 'товара', 'товаров'])}
+                  {total} {plural(total, ['товар', 'товара', 'товаров'])}
                 </p>
               )}
             </div>
@@ -96,9 +134,9 @@ export function Catalog() {
 
           {isError ? (
             <FormError message={getErrorMessage(error)} />
-          ) : !data ? (
+          ) : !products ? (
             <ProductGridSkeleton />
-          ) : data.items.length === 0 ? (
+          ) : products.length === 0 ? (
             <EmptyState icon={<SearchX className="size-16" />} title="Ничего не нашлось">
               <p className="text-sm text-zinc-500">Попробуйте изменить запрос или сбросить фильтры</p>
               <Button variant="secondary" onClick={() => router.push('/')}>
@@ -106,17 +144,23 @@ export function Catalog() {
               </Button>
             </EmptyState>
           ) : (
-            // Полупрозрачность, пока грузится следующая страница: старые данные остаются на экране
+            // Полупрозрачность — только когда список перезагружается целиком (фильтры, обновление),
+            // а не при догрузке следующей порции: тогда внизу крутится свой индикатор
             <div
-              className={`grid grid-cols-2 gap-3 transition-opacity sm:grid-cols-3 xl:grid-cols-4 ${isFetching ? 'opacity-60' : ''}`}
+              className={`grid grid-cols-2 gap-3 transition-opacity sm:grid-cols-3 xl:grid-cols-4 ${
+                isFetching && !isFetchingNextPage ? 'opacity-60' : ''
+              }`}
             >
-              {data.items.map((product) => (
+              {products.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
+              {isFetchingNextPage && <ProductGridSkeleton count={4} inline />}
             </div>
           )}
 
-          {data && <Pagination page={data.page} pages={data.pages} onChange={(page) => update({ page })} />}
+          {products && products.length > 0 && (
+            <LoadMore hasMore={hasNextPage} loading={isFetchingNextPage} onLoad={() => void fetchNextPage()} />
+          )}
         </section>
       </div>
     </div>

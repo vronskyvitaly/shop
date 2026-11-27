@@ -19,6 +19,7 @@ import { ACCESS_COOKIE } from '../auth/auth.cookies.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { CustomersOnlyGuard } from '../auth/staff.js';
 import { CartService } from './cart.service.js';
 import { AddToCartDto, SetQuantityDto } from './dto/cart.dto.js';
 
@@ -26,7 +27,7 @@ import { AddToCartDto, SetQuantityDto } from './dto/cart.dto.js';
 @ApiCookieAuth(ACCESS_COOKIE)
 @ApiUnauthorizedResponse({ description: 'Не вошёл' })
 @Controller('cart')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, CustomersOnlyGuard)
 export class CartController {
   constructor(private readonly cart: CartService) {}
 

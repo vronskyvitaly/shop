@@ -17,8 +17,14 @@ const RECENT_LIMIT = 5;
 export class DeliveryStatsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async forUser(user: AuthUser) {
-    const mine = user.role === 'ADMIN' ? {} : { courierId: user.id };
+  // Курьер — свои цифры, администратор — общие по всем курьерам
+  forUser(user: AuthUser) {
+    return this.forCourier(user.role === 'ADMIN' ? undefined : user.id);
+  }
+
+  // courierId не задан — по всем курьерам. Задан — цифры одного (его страница у администратора)
+  async forCourier(courierId?: number) {
+    const mine = courierId === undefined ? {} : { courierId };
     const [delivered, total, ready, waiting, inTransit] = await Promise.all([
       this.prisma.deliveryTask.findMany({
         where: {

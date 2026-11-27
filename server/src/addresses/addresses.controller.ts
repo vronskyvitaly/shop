@@ -21,6 +21,7 @@ import { ACCESS_COOKIE } from '../auth/auth.cookies.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { CustomersOnlyGuard } from '../auth/staff.js';
 import { AddressesService } from './addresses.service.js';
 import { CreateAddressDto, UpdateAddressDto } from './dto/address.dto.js';
 
@@ -28,7 +29,7 @@ import { CreateAddressDto, UpdateAddressDto } from './dto/address.dto.js';
 @ApiCookieAuth(ACCESS_COOKIE)
 @ApiUnauthorizedResponse({ description: 'Не вошёл' })
 @Controller('addresses')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, CustomersOnlyGuard)
 export class AddressesController {
   constructor(private readonly addresses: AddressesService) {}
 

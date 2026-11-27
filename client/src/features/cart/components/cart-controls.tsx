@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { useGetMeQuery } from '@/features/auth/api';
+import { isStaff } from '@/lib/staff';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { Product } from '@/lib/api/types';
 import { showToast } from '@/lib/toast';
@@ -34,7 +35,7 @@ export function AddToCartButton({
   size?: 'md' | 'lg';
 }) {
   const { data: me } = useGetMeQuery();
-  const { data: cart } = useGetCartQuery(undefined, { skip: !me });
+  const { data: cart } = useGetCartQuery(undefined, { skip: !me || isStaff(me.role) });
   const [add, addState] = useAddToCartMutation();
   const [setQuantity, setState] = useSetCartQuantityMutation();
   const [remove, removeState] = useRemoveFromCartMutation();
@@ -110,7 +111,7 @@ export function AddToCartButton({
 // На странице товара: когда он уже в корзине — кнопка перехода к оформлению, как на маркетплейсах
 export function GoToCartLink({ productId }: { productId: number }) {
   const { data: me } = useGetMeQuery();
-  const { data: cart } = useGetCartQuery(undefined, { skip: !me });
+  const { data: cart } = useGetCartQuery(undefined, { skip: !me || isStaff(me.role) });
   const inCart = cart?.items.some((item) => item.productId === productId);
   if (!inCart) return null;
   return (
@@ -126,7 +127,7 @@ export function GoToCartLink({ productId }: { productId: number }) {
 
 export function FavoriteButton({ product, className = '' }: { product: Product; className?: string }) {
   const { data: me } = useGetMeQuery();
-  const { data: favorites } = useGetFavoritesQuery(undefined, { skip: !me });
+  const { data: favorites } = useGetFavoritesQuery(undefined, { skip: !me || isStaff(me.role) });
   const [addFavorite] = useAddFavoriteMutation();
   const [removeFavorite] = useRemoveFavoriteMutation();
   const toLogin = useLoginRedirect();

@@ -17,13 +17,14 @@ import { ACCESS_COOKIE } from '../auth/auth.cookies.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { CustomersOnlyGuard } from '../auth/staff.js';
 import { FavoritesService } from './favorites.service.js';
 
 @ApiTags('favorites')
 @ApiCookieAuth(ACCESS_COOKIE)
 @ApiUnauthorizedResponse({ description: 'Не вошёл' })
 @Controller('favorites')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, CustomersOnlyGuard)
 export class FavoritesController {
   constructor(private readonly favorites: FavoritesService) {}
 

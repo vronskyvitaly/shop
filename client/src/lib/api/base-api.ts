@@ -31,6 +31,7 @@ export const baseApi = createApi({
     'AdminReviews', // очередь модерации отзывов
     'PickStats', // статистика сборщика
     'DeliveryStats', // статистика курьера
+    'Staff', // сборщики и курьеры, id = роль
   ],
   // Данные старше 30 с перезапрашиваются при новом монтировании компонента
   refetchOnMountOrArgChange: 30,

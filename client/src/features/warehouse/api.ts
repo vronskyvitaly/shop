@@ -14,6 +14,11 @@ export const warehouseApi = baseApi.injectEndpoints({
       query: () => '/warehouse/stats',
       providesTags: ['PickStats'],
     }),
+    // Цифры одного сборщика — его страница в админке
+    getPickerStats: build.query<PickStats, number>({
+      query: (id) => `/warehouse/stats/pickers/${id}`,
+      providesTags: ['PickStats'],
+    }),
     takePickTask: build.mutation<PickTask[], number>({
       query: (id) => ({ url: `/warehouse/tasks/${id}/take`, method: 'POST' }),
       onQueryStarted: syncBoard,
@@ -38,5 +43,10 @@ async function syncBoard(
   if (result) dispatch(warehouseApi.util.upsertQueryData('getPickTasks', undefined, result.data));
 }
 
-export const { useGetPickTasksQuery, useGetPickStatsQuery, useTakePickTaskMutation, useCompletePickTaskMutation } =
-  warehouseApi;
+export const {
+  useGetPickTasksQuery,
+  useGetPickStatsQuery,
+  useGetPickerStatsQuery,
+  useTakePickTaskMutation,
+  useCompletePickTaskMutation,
+} = warehouseApi;

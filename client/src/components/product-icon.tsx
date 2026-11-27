@@ -110,16 +110,29 @@ export function IconGlyph({ name, className = 'size-5' }: { name: string; classN
   return <Icon className={className} aria-hidden strokeWidth={1.5} />;
 }
 
-// Квадратная «фотография» товара: иконка на цветном фоне
+// Квадратное фото товара. Нет фото (src) — иконка на цветном фоне
 export function ProductImage({
   icon,
+  src,
+  alt = '',
   className = '',
   iconClassName = 'size-1/2',
 }: {
   icon: string;
+  src?: string | null;
+  alt?: string;
   className?: string;
   iconClassName?: string;
 }) {
+  if (src)
+    return (
+      <div className={`aspect-square overflow-hidden rounded-xl bg-white ${className}`}>
+        {/* Фото из S3 (публичный бакет): обычный <img> — next/image потребовал бы оптимизатор (sharp) в образе */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={alt} loading="lazy" decoding="async" className="size-full object-contain" />
+      </div>
+    );
+
   const i = paletteIndex(icon);
   return (
     <div

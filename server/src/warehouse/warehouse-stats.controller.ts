@@ -1,4 +1,10 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiCookieAuth,
   ApiForbiddenResponse,
@@ -25,5 +31,12 @@ export class WarehouseStatsController {
   @Get()
   get(@CurrentUser() user: AuthUser) {
     return this.stats.forUser(user);
+  }
+
+  // Цифры одного сборщика — для его страницы в админке
+  @Get('pickers/:id')
+  @Roles('ADMIN')
+  picker(@Param('id', ParseIntPipe) id: number) {
+    return this.stats.forPicker(id);
   }
 }

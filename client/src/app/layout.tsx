@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import { Suspense } from 'react';
 import { Header, HeaderFallback } from '@/components/layout/header';
 import { Toaster } from '@/components/toaster';
+import { StaffRedirect } from '@/features/auth/staff-redirect';
 import { RealtimeSync } from '@/features/realtime/realtime-sync';
 import { Providers } from './providers';
 import './globals.css';
@@ -27,6 +28,7 @@ export default function RootLayout({ children, auth }: LayoutProps<'/'>) {
           <Suspense fallback={<HeaderFallback />}>
             <Header />
             <RealtimeSync />
+            <StaffRedirect />
           </Suspense>
           <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 py-6">{children}</main>
           {auth}

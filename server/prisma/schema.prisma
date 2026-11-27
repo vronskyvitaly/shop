@@ -38,19 +38,45 @@ enum PaymentMethod {
 }
 
 model User {
-  id        Int        @id @default(autoincrement())
-  email     String     @unique
-  name      String?
-  password  String
-  role      Role       @default(USER)
-  sessions  Session[]
-  cartItems CartItem[]
-  favorites Favorite[]
-  orders    Order[]
-  reviews   Review[]
-  addresses Address[]
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  id               Int            @id @default(autoincrement())
+  email            String         @unique
+  name             String?
+  password         String
+  role             Role           @default(USER)
+  sessions         Session[]
+  cartItems        CartItem[]
+  favorites        Favorite[]
+  orders           Order[]
+  reviews          Review[]
+  addresses        Address[]
+  passwordReset    PasswordReset?
+  // Сотрудник попросил новый пароль (сам сменить не может) — администратор видит запрос и сбрасывает
+  resetRequestedAt DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+}
+
+// Приглашение сборщика или курьера: администратор задаёт почту и роль, сотрудник по ссылке
+// сам придумывает пароль. В базе только хеш токена из ссылки; после принятия запись удаляется
+model StaffInvite {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  name      String
+  role      Role
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+// Сброс пароля сотрудника администратором: по ссылке сотрудник задаёт новый пароль сам.
+// Одна активная ссылка на сотрудника; в базе только хеш токена, после смены пароля запись удаляется
+model PasswordReset {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
 }
 
 // Одна запись на устройство/вход: хранит хеш refresh-токена
@@ -84,7 +110,9 @@ model Product {
   price        Int
   oldPrice     Int? // цена до скидки: если больше price, показываем скидку
   stock        Int         @default(0) // сколько штук на складе
-  icon         String // иконка-заглушка вместо фото
+  icon         String // иконка-заглушка: показывается, когда фото нет
+  // Фото товара в S3 (публичная ссылка на открытый бакет). null — показываем иконку
+  imageUrl     String?
   isActive     Boolean     @default(true) // скрытый товар не виден в каталоге, но остаётся в старых заказах
   // Название + бренд в нижнем регистре: SQLite сравнивает кириллицу с учётом регистра,
   // поэтому ищем по этому полю (заполняет ProductsService), а не по title
@@ -323,4 +351,3 @@ model DeliveryTask {
   @@index([status])
   @@index([courierId])
 }
-

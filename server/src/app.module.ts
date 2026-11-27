@@ -12,6 +12,7 @@ import { FavoritesModule } from './favorites/favorites.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { ReplyTemplatesModule } from './reply-templates/reply-templates.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { StorageModule } from './storage/storage.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
 import { UsersModule } from './users/users.module.js';
@@ -23,6 +24,7 @@ import { WarehouseModule } from './warehouse/warehouse.module.js';
     // Внутренняя шина событий: orders ↔ warehouse ↔ delivery общаются только через неё (src/events)
     EventEmitterModule.forRoot(),
     PrismaModule,
+    StorageModule, // S3: фото товаров
     RealtimeModule,
     AuthModule,
     UsersModule,
